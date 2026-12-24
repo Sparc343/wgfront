@@ -32,7 +32,7 @@ Written but not tested on real systems:
 | Bundled ready-made RHEL 7 module | Built and loaded on a real RHEL 7.9 machine, but installing it through the script's bundled-module step is checked with stand-in commands only |
 | Linux home machine on other distros | Alpine, Void and Gentoo paths exist but are untested |
 | VPS on a system without systemd | Not supported: the VPS script needs systemd and one of `apt`, `dnf`/`yum`, `zypper` or `pacman` (so Alpine, Void and Gentoo cannot be a VPS) |
-| `start`, `stop` and `restart`, and changing the network later | Checked with stand-in commands only: `wgfront network`, `wgfront-home address`, the VPN-only option, and start, stop and restart on both sides |
+| `start`, `stop` and `restart`, and changing the network later | Checked with stand-in commands only: `wgfront network`, `wgfront address`, `wgfront-home address`, the VPN-only option, and start, stop and restart on both sides |
 | Systems without systemd or OpenRC | The tunnel starts, but not at boot |
 
 ## What you need
@@ -168,6 +168,7 @@ All commands run on the VPS with `sudo`.
 | List machines | `sudo wgfront hosts` |
 | Tunnel status | `sudo wgfront status` |
 | Start, stop or restart the tunnel | `sudo wgfront start`, `stop` or `restart`. `stop` closes every port and cuts every machine off until `start` or the next boot |
+| Change one machine's VPN address | `sudo wgfront address HOME2 10.66.0.20` (or just `sudo wgfront address`; it asks, and the last number alone is accepted). It must be free and on the VPN network. Its ports move with it and the tunnel is updated live. Then set the same address on the machine: Linux `sudo wgfront-home address ADDRESS`, Windows edit `Address` in the tunnel |
 | Change the VPN network | `sudo wgfront network 10.77.0.1` (or just `sudo wgfront network`; it asks). Every machine is renumbered, so each home machine needs its new address (below) |
 
 If you leave the machine off `add`, the only machine is used, or you are asked which one.
@@ -188,6 +189,8 @@ Names use letters, digits, `-` and `_`, are case-sensitive, and cannot be `tcp`,
 ### Changing the VPN network, and running a test setup beside your main one
 
 `sudo wgfront network` moves every machine to a new network and keeps names, keys and ports. Afterwards, give each home machine its new address: on Linux `sudo wgfront-home address ADDRESS`, on Windows edit `Address` in the tunnel. The VPS prints the new addresses.
+
+To change just one machine's address, use `sudo wgfront address NAME ADDRESS` on the VPS, then set the same address on that machine (`sudo wgfront-home address ADDRESS` on Linux, `Address` in the tunnel on Windows). The two sides must match, or that machine's tunnel and forwarded ports stop working until they do.
 
 To try a second VPS while your main setup keeps running, install the test VPS with a different network (for example `10.77.0.1`) and add the home machine to it as usual. A machine can hold both tunnels at once only if the test tunnel does not also claim all traffic: set that tunnel's `AllowedIPs` to the test network (for example `10.77.0.0/24`) instead of `0.0.0.0/0`. The VPS prints that value under each machine's config. Only one tunnel at a time can carry all of a machine's traffic, and a test tunnel in VPN-only mode cannot host forwarded ports. On Windows each tunnel has its own name, so two can be active together. A Linux home machine holds one `wgfront` tunnel.
 

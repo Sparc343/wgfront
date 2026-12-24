@@ -5,6 +5,7 @@
 #   sudo wgfront add [NAME]                    add a home machine (asks for what is missing)
 #   sudo wgfront remove NAME                   remove a machine and its ports
 #   sudo wgfront rename [OLD] [NEW]            rename a machine (address, key and ports stay)
+#   sudo wgfront address [NAME] [ADDRESS]      change a machine's VPN address (then change it on the machine too)
 #   sudo wgfront hosts                         list machines
 #   sudo wgfront network [ADDRESS]             change the VPN network (default 10.66.0.1)
 #   sudo wgfront start|stop|restart            control the tunnel
@@ -262,6 +263,40 @@ rename_machine() {    # $1 = current name (optional), $2 = new name (optional)
     echo "Renamed $old to $new. Its address, key and ports are unchanged."
 }
 
+address_machine() {    # $1 = machine name (optional), $2 = new address (optional)
+    [ -f "$HOSTS" ] || die "not installed yet"
+    name=$1
+    if [ -z "$name" ]; then name=$(pick_machine) || exit 1
+    else [ -n "$(host_ip "$name")" ] || die "no machine named $name"; fi
+    cur=$(host_ip "$name")
+    a=$2
+    while :; do
+        if [ -z "$a" ]; then
+            a=$(ask "New address for $name [$cur] ($PREFIX.2 to $PREFIX.254, or just the last number). Enter keeps it: ") || exit 1
+            [ -n "$a" ] || a=$cur
+        fi
+        case "$a" in *.*) ;; *[!0-9]*|"") ;; *) a=$PREFIX.$a ;; esac
+        why=
+        if ! valid_ip "$a"; then why="that is not an IPv4 address"
+        elif [ "${a%.*}" != "$PREFIX" ]; then why="it must be on the VPN network ($NET); use 'wgfront network' to change the whole network"
+        elif [ "${a##*.}" -lt 2 ] || [ "${a##*.}" -gt 254 ]; then why="use $PREFIX.2 to $PREFIX.254 (.1 is the VPS)"
+        elif [ "$a" != "$cur" ] && awk -v ip="$a" '$2 == ip {f = 1} END {exit !f}' "$HOSTS"; then
+            why="$(awk -v ip="$a" '$2 == ip {print $1}' "$HOSTS") already has it"
+        fi
+        [ -z "$why" ] && break
+        echo "That will not work: $why." >&2; a=
+    done
+    [ "$a" != "$cur" ] || { echo "$name is already at $cur."; return; }
+    key=$(awk -v n="$name" '$1 == n {print $3}' "$HOSTS")
+    (
+        umask 077
+        awk -v n="$name" -v ip="$a" '$1 == n {$2 = ip} {print}' "$HOSTS" > "$HOSTS.new" && mv "$HOSTS.new" "$HOSTS"
+    )
+    if running; then wg set wg0 peer "$key" allowed-ips "$a/32"; load_ports; fi
+    echo "$name is now at $a (was $cur). Its ports follow the new address."
+    echo "Now change the machine itself to match.  Linux: sudo wgfront-home address $a    Windows: change Address in the tunnel config to $a/24."
+}
+
 # ---------- ports ----------
 check_port() {    # $1 = protocol, $2 = port or range
     case "$1" in tcp|udp|both) ;; *) die "protocol must be tcp, udp or both" ;; esac
@@ -460,6 +495,7 @@ case "$1" in
     add)         case "$2" in tcp|udp|both) change_port add "$2" "$3" "$4" ;; *) add_machine "$2" "$3" ;; esac ;;
     remove)      case "$2" in tcp|udp|both) change_port remove "$2" "$3" ;; *) remove_machine "$2" ;; esac ;;
     rename)      rename_machine "$2" "$3" ;;
+    address)     address_machine "$2" "$3" ;;
     start|stop|restart) tunnel_cmd "$1" ;;
     network)     network_cmd "$2" ;;
     hosts)       entries "$HOSTS" | awk '{print $1, $2}' ;;
@@ -468,5 +504,5 @@ case "$1" in
     home-config) home_config "$2" ;;
     uninstall)   uninstall_all ;;
     fw)          firewall "$2" ;;
-    *)           sed -n '2,17s/^# \{0,1\}//p' "$0"; exit 1 ;;
+    *)           sed -n '2,18s/^# \{0,1\}//p' "$0"; exit 1 ;;
 esac
